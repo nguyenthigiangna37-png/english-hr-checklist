@@ -719,5 +719,93 @@
       renderAll();
     });
   </script>
+<script>
+  const SHEET_SYNC_URL = 'https://script.google.com/macros/s/AKfycbw51uG024t98ZHKd7L352dh0vlzKzr0qTVus0ge_-X52rd-9LzrkCQC70k8zQudyI7hgg/exec';
+  const SYNC_CACHE_KEY = 'english_hr_checklist_sync_rows_v1';
+
+  function getChecklistStorageKeys() {
+    const keys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k !== SYNC_CACHE_KEY && /checklist|hr|english|day|record/i.test(k)) {
+        keys.push(k);
+      }
+    }
+    return keys;
+  }
+
+  function collectLocalRows() {
+    const nowIso = new Date().toISOString();
+    const dateStr = typeof currentDate !== 'undefined' ? String(currentDate) : nowIso.slice(0, 10);
+    const keys = getChecklistStorageKeys();
+    const snapshot = {};
+    keys.forEach((k) => {
+      snapshot[k] = localStorage.getItem(k);
+    });
+    const rows = [
+      {
+        date: dateStr,
+        item_id: 'snapshot_v1',
+        checked: true,
+        updated_at: nowIso
+      }
+    ];
+    localStorage.setItem(SYNC_CACHE_KEY, JSON.stringify({ snapshot, rows, updated_at: nowIso }));
+    return { rows, snapshot, updated_at: nowIso };
+  }
+
+  function createSyncToolbar() {
+    if (document.getElementById('sheetSyncBar')) return;
+    const bar = document.createElement('div');
+    bar.id = 'sheetSyncBar';
+    bar.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9999;display:flex;gap:8px;background:#0f172a;border:1px solid #334155;padding:8px 10px;border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.35);font-size:12px;';
+    bar.innerHTML = `
+      <button id="btnPullSheet" type="button" style="padding:6px 10px;border-radius:7px;background:#1e293b;color:#f8fafc;border:1px solid #475569;cursor:pointer;">Tải log</button>
+      <button id="btnPushSheet" type="button" style="padding:6px 10px;border-radius:7px;background:#2563eb;color:#fff;border:none;cursor:pointer;">Đẩy log</button>
+    `;
+    document.body.appendChild(bar);
+
+    document.getElementById('btnPushSheet').addEventListener('click', pushChecklistToSheet);
+    document.getElementById('btnPullSheet').addEventListener('click', pullChecklistFromSheet);
+  }
+
+  async function pushChecklistToSheet() {
+    try {
+      const payload = collectLocalRows();
+      await fetch(SHEET_SYNC_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ rows: payload.rows })
+      });
+      alert('Đã gửi log lên Google Sheet. Sang máy kia bấm Tải log sau vài giây.');
+    } catch (e) {
+      alert('Lỗi khi đẩy log: ' + e.message);
+    }
+  }
+
+  async function pullChecklistFromSheet() {
+    try {
+      const res = await fetch(`${SHEET_SYNC_URL}?t=${Date.now()}`);
+      const data = await res.json();
+      if (!data.ok) {
+        alert('Không đọc được dữ liệu từ Google Sheet.');
+        return;
+      }
+      localStorage.setItem(SYNC_CACHE_KEY, JSON.stringify({
+        rows: data.rows || [],
+        synced_at: new Date().toISOString()
+      }));
+      alert(`Đã tải ${data.rows ? data.rows.length : 0} dòng log từ Google Sheet.`);
+      if (typeof renderAll === 'function') renderAll();
+    } catch (e) {
+      alert('Lỗi khi tải log: ' + e.message);
+    }
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    createSyncToolbar();
+  });
+</script>
 </body>
 </html>
